@@ -13,10 +13,11 @@ Tipohiz is a sleek and customizable typing test platform designed to enhance you
 -  punctuation and numbers modes (`default` \| `punctuation` \| `numbers`)
 -  timed tests: 15 / 30 / 60 / 120 seconds. Fresh `userConfig` defaults to **30s** (`Constants.TimeSec`)
 -  words tests: 10 / 25 / 50 / 100 (default **10**). Palette `category: words` is a real mode — the run ends on the last matching word, or Space past it. Countdown is hidden; a `3/10` counter (`data-testid="words-progress"`) appears after the first keystroke
--  typing languages: English, Spanish, French (home-page Globe; word lists in `modules/TextFiles/`)
+-  typing languages: English, Spanish, French (home-page Globe; word lists in `modules/TextFiles/`). The results `mode:` line records the language the run used (`words 10 spanish default`), not the Globe after you change it
 -  `/results` from the keystroke log (`lib/stats/calculate.ts`): net WPM, raw WPM, accuracy, consistency, character breakdown, per-second chart. Time mode still exits when `useTimer` hits the 1s bound. There is **no live WPM/accuracy HUD** on the home test — only per-character coloring
--  Shift+Enter (or Tab then Enter on the home test) restarts without dropping `userConfig`
--  21 themes (`components/expo/theme.constant.ts`). Hover/focus paints the class on `<html>` before click. Persisted as next-themes `localStorage` key `theme`, **not** `userConfig.theme`
+-  Shift+Enter (or Tab then Enter on the home test) restarts without dropping `userConfig`. Those chords are ignored while the Feedback dialog is open
+-  21 themes (`components/expo/theme.constant.ts`). Hover/focus paints the class on `<html>` before click. Persisted as next-themes `localStorage` key `theme`, **not** `userConfig.theme`. Main text (`--input` on `--background`) is ≥ 4.5:1 on every theme; cyberpunk caret is neon yellow, not the magenta used for errors
+-  footer **Feedback** (`POST /api/feedback` via Resend). Hidden during a live test. Needs `RESEND_API_KEY` + `FEEDBACK_TO_EMAIL` + `FEEDBACK_FROM_EMAIL` or send returns 503. No session required
 -  optional key sounds
 -  optional accounts (`/login`, `/register`, Google / GitHub / Twitter) via Better Auth + MongoDB — typing works without signing in
 -  config in `localStorage` (Zustand persist key `userConfig`). Guest results in `tipohiz.results` (cap 50); signed-in users `POST /api/results` (first-write-wins by `id`; `GET` newest 500; list-fetch failure still shows local history; POST network/`!ok` still keeps a local copy)
@@ -35,14 +36,14 @@ This is **Next.js 16.4.5** (`next` + `eslint-config-next`). That is the patched 
 
 ```bash
 pnpm install          # postinstall runs prisma generate
-cp .env.example .env  # required only for auth / MongoDB
+cp .env.example .env  # required only for auth / MongoDB / feedback mail
 pnpm prisma:push      # optional; legacy Prisma models only. Better Auth creates its own collections
 pnpm dev              # http://localhost:3000
 ```
 
 pnpm 10 skips dependency lifecycle scripts unless they are in `pnpm-workspace.yaml` `allowBuilds` (`prisma`, `@prisma/client`, husky, sharp, esbuild). If `prisma generate` is skipped after install, that file is why.
 
-Typing tests run with **no env vars**. Auth needs:
+Typing tests run with **no env vars**. Auth and feedback mail need:
 
 | Variable                       | Required for                                                                                                                                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -54,6 +55,9 @@ Typing tests run with **no env vars**. Auth needs:
 | `GOOGLE_CLIENT_ID` / `SECRET`  | Google OAuth                                                                                                                                                                                     |
 | `GITHUB_CLIENT_ID` / `SECRET`  | GitHub OAuth                                                                                                                                                                                     |
 | `TWITTER_CLIENT_ID` / `SECRET` | Twitter/X OAuth                                                                                                                                                                                  |
+| `RESEND_API_KEY`               | Feedback mail. All three feedback vars are required together; any missing → `POST /api/feedback` 503 and no send                                                                                |
+| `FEEDBACK_TO_EMAIL`            | Inbox that receives feedback                                                                                                                                                                     |
+| `FEEDBACK_FROM_EMAIL`          | From address on a domain verified in Resend                                                                                                                                                      |
 
 Set `BETTER_AUTH_URL` locally. Preview OAuth 403/CORS usually means the branch host is missing from `BETTER_AUTH_TRUSTED_ORIGINS` even though `resolveAuthBaseUrl()` already fell back to `VERCEL_BRANCH_URL`.
 
@@ -89,8 +93,11 @@ CI=true pnpm test:e2e
 
 `CI=true` makes Playwright run `pnpm start` against the production build. Without a prior `pnpm build`, that path fails. Dev-mode e2e (`pnpm test:e2e` with no `CI`) hits `pnpm dev` on `127.0.0.1:3000` and can stall on Next 16 cross-origin HMR.
 
+Optional local browser proof (not CI): `.cursor/skills/verify-tipohiz/` — `launch` / `doctor` / `drive <time|words|restart|results|themes>`. Guest-only; strips auth env, **not** `RESEND_*` / `FEEDBACK_*`. Recipes live in `features/`.
+
 -  `e2e/smoke.spec.ts` — happy-path **selected 15s** test → `/results`. That is not the default duration (30s).
 -  `e2e/words-mode.spec.ts` — words 10, last-word finish, hidden countdown, `3/10` counter.
+-  `e2e/feedback-keys.spec.ts` — Feedback dialog swallows Tab/Enter/Shift+Enter; Escape returns focus to the trigger.
 -  `e2e/known-failures.spec.ts` — three `test.fail` P0s (timer restart, countdown at 0, mistype scoring). Those failures **count as passes**. Green CI does not mean those bugs are gone.
 
 Husky pre-commit: `pnpm ts-check`, `pnpm lint`, `npx prettier --write .`, then `git add .`. CI does **not** run Prettier.

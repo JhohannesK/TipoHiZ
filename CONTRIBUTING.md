@@ -117,7 +117,7 @@ git push origin YourBranchName
 Once you have completed the above steps, you are ready to build and run TipoHiZ.
 
 1. Run `pnpm install` in the project root (`postinstall` runs `prisma generate`).
-2. Copy `.env.example` to `.env`. Typing works with empty values. For login/register/OAuth set `MONGODB_URI`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL`.
+2. Copy `.env.example` to `.env`. Typing works with empty values. For login/register/OAuth set `MONGODB_URI`, `BETTER_AUTH_SECRET`, and `BETTER_AUTH_URL`. Feedback send needs `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`, and `FEEDBACK_FROM_EMAIL` (otherwise `POST /api/feedback` is 503).
 3. Run `pnpm dev` to start a local dev server on [port 3000](http://localhost:3000). Use <kbd>Ctrl+C</kbd> to kill it.
 4. Optional: `pnpm ts-check`, `pnpm lint`. Pre-commit (husky) runs both plus Prettier (`npx prettier --write .` then `git add .`). CI does **not** run Prettier. Do not use `bin/install.sh` (`pnpm ci` is unimplemented).
 5. Tests (same order as `.github/workflows/ci.yml` on PRs to `preview`):
@@ -129,6 +129,8 @@ pnpm build && CI=true pnpm test:e2e     # production server; auth stubbed
 ```
 
 `e2e/known-failures.spec.ts` uses `test.fail` — those cases passing as expected-fail does **not** mean the product bugs are fixed. See README **Testing**.
+
+Optional guest-path browser proof (not in CI): `.cursor/skills/verify-tipohiz/scripts/tipohiz-verify.mjs` (`launch` / `doctor` / `drive`). One `next dev` per checkout. Recipes in `features/`. Launch strips auth/OAuth/`CI` from the child; it does **not** strip `RESEND_*` / `FEEDBACK_*`.
 
 ### Language word lists
 
@@ -155,6 +157,8 @@ Three language UIs:
 | Settings `<select>`         | No (`onChange` missing; includes German) |
 | Results language `<select>` | Decorative                               |
 
+The results `mode:` line is `formatTestMode` (`lib/results/display.ts`): `words N <language> <type>` or `time Ns <language> <type>`. `displayedResult` uses the **saved** language when the live log is empty or matches `saved.log`. Changing the Globe (or `userConfig.language`) after the run does not rewrite a stored card. A new live log that does not match the saved one uses current `userConfig`.
+
 `lib/i18n/translations.ts` chrome strings are unused. UI chrome stays English.
 
 ### Time vs words
@@ -168,7 +172,7 @@ Defaults live in `modules/_constants.ts`: `TimeSec: 30`, `WordCount: 10`, times 
 | During             | countdown digits                                                | countdown slot is an empty `min-h-7`; `data-testid="words-progress"` (`wordPositionLabel`, e.g. `3/10`) only while `elapsed.running && !disabled`. Position is clamped to `1…count`; invalid totals render `1/1` (never `0/N` or `26/25`) |
 | Finish             | remaining time hits **1s** (`hooks/useTimer.ts`)                | `wordsTestFinished()` in `lib/words.ts`: `nextIndex >= total`, **or** last word typed exactly. A wrong last word does not finish until it is fixed or Space advances `nextIndex`                                                          |
 | Duration for stats | configured `time` seconds, not wall clock                       | `span * N / (N - 1)` from the first keystroke to the last, floored at 1ms (`testDuration()`). The first keystroke is `t = 0`, so `span` is only the later gaps and `N / (N - 1)` counts that opening character                            |
-| Results time card  | `formatTime` → `HH:MM:SS` (`Math.floor`; negative → `00:00:00`) | `formatElapsedStat` → `21.95s` (`toFixed(2)`; non-finite / ≤0 → `0.00s`)                                                                                                                                                                  |
+| Results time card  | `formatTime` → `HH:MM:SS` (`Math.floor`; negative → `00:00:00`; non-finite is **not** clamped — `NaN` renders `NaN:NaN:NaN`) | `formatElapsedStat` → `21.95s` (`toFixed(2)`; non-finite / ≤0 → `0.00s`)                                                                                                                                                                  |
 
 `TextArea.tsx` reloads the word bank on `[type, language]` only. Category / wordCount / time changes must go through `resetTest` (`lib/reset.ts`). That path bumps a monotonic `resetGeneration` so a stale async load cannot overwrite a newer passage. Do not add those fields to the TextArea effect.
 
@@ -178,7 +182,7 @@ Mobile: hidden textarea + `onKeyDown` → `HandleText` (composing / modifier / E
 
 Every handled key is appended in `lib/stats/record.ts` (`appendKeystroke`). Timestamps are ms from the first key after `resetKeystrokeClock()` (`lib/stats/clock.ts`). Extra letters cap at `MAX_EXTRA_LETTERS = 10`.
 
-Authoritative stats: `lib/stats/calculate.ts` → `calculateStats({ log, words, durationMs })`. Consistency is MonkeyType-style kogasa on **per-second raw WPM**, window trimmed to first→last **non-zero** sample so a trailing zero tail from configured duration does not force 0%. Chart last x-label uses `durationSeconds` when finite (`formatLastSecond`: tenths, near-integers round to a whole second). Keystrokes past the last bucket fold into that second (`secondIndex` clamps to `seconds - 1`).
+Authoritative stats: `lib/stats/calculate.ts` → `calculateStats({ log, words, durationMs })`. Consistency is MonkeyType-style kogasa on **per-second raw WPM**, window trimmed to first→last **non-zero** sample so a trailing zero tail from configured duration does not force 0%. Chart ticks: `xAxisLabels(n)` always keeps 1 and the last sample; step 1/5/10/15/30 by count; `spaceAxisLabels` / `ticksClear` drop collisions on a 248px plot. Last **label** is `formatLastSecond` (tenths of `durationSeconds`); a 121-sample words run with duration 120.4 labels `1, 30, 60, 90, 120.4`. Keystrokes past the last bucket fold into that second (`secondIndex` clamps to `seconds - 1`).
 
 `syncKeystrokeStats()` updates store `errorCount` / `typedEntries` with a **1s placeholder** duration. Do not wire a live WPM HUD off that helper without passing real `durationMs`.
 
@@ -209,9 +213,36 @@ Results page (`app/(Base)/results/page.tsx`) shows net + raw WPM lines, error do
 
 Footer copy matches the home chord. Results Tab is a different handler (`lib/results/restart-key.ts`).
 
+While the Feedback dialog is open (`feedbackStore.open` or focus inside `[data-feedback-dialog]`), `typingShortcutsBlocked` is true: home Tab+Enter / Shift+Enter, results Tab / Shift+Enter, and typing sounds all no-op. Escape closes and returns focus to the trigger (`e2e/feedback-keys.spec.ts`).
+
+### Feedback form
+
+Footer `Feedback` (`components/footer.tsx` → `components/feedback-form.tsx`) on every `(Base)` page. Hidden while a test is running (`feedbackStore.testActive`: `aria-hidden`, `tabIndex=-1`, `pointer-events-none`). No session required. Optional email seeds from the Better Auth session on first open.
+
+`POST /api/feedback` (`app/api/feedback/route.ts`) emails via Resend. All three of `RESEND_API_KEY`, `FEEDBACK_TO_EMAIL`, `FEEDBACK_FROM_EMAIL` must be set or the route returns **503** `{ error: 'Feedback is unavailable right now.' }` and sends nothing. Typing still works with those empty.
+
+| Check | Result |
+| ----- | ------ |
+| Honeypot `website` non-empty string | 200 `{ ok: true }`, no mail, no rate-limit |
+| `elapsedMs` < `MIN_FILL_MS` (3000) | same fake 200 |
+| Schema fail (message trim 10–2000, optional email ≤254) | 400 `{ error: 'Invalid feedback' }` |
+| Missing mail env | 503 |
+| Rate limited | 429 `"You've sent a few already. Try again in a minute."` |
+| Mongo / rate-store throw | log `mongoErrorLabel` (no IP / body / key), **still send** |
+| Resend `!ok` or thrown `fetch` | 502 `"Couldn't send. Try again."` |
+| Success | 200 `{ ok: true }`; `reply_to` only when email is non-empty |
+
+Client `elapsedMs` is `performance.now()` since dialog open, **not** `Date.now()`. It waits out the remaining 3s before POST so a fast typer rarely hits the fake-200. Close bumps `requestId` and ignores an in-flight response (does not abort the HTTP call). 502/503 UI copy is `"Couldn't send right now."` plus a GitHub issues link; 429 uses the server sentence.
+
+Rate stamps: Mongo `feedback_rate` through `sharedMongoDatabase()` (same `MONGODB_URI` as results). IP from `x-forwarded-for` first hop else `x-real-ip` else `unknown`, stored as SHA-256 hex. Caps: **3 / 10 min** and **20 / day**. TTL index on `createdAt` (86400s); index create is attempted once. `limited` skips insert. Insert runs **before** Resend — a later 502 still consumed a slot. Unset `MONGODB_URI` throws inside `enforceFeedbackRate`; the route catches and sends anyway.
+
+Mail context: page, theme, `modeLabel()` (`words N` / `time T` — **not** `formatTestMode`), userAgent, each clipped to 300 chars. Subject `TipoHiZ feedback: ` + first 60 chars of the message with newlines flattened. HTML is `escapeHtml`'d.
+
 ### Themes
 
 21 ids in `components/expo/theme.constant.ts` (includes `serika-dark`, `nord`, `dracula`, `carbon`, `botanical`, `olivia`). Default `dark-gray` (`app/layout.tsx`). Hover/focus preview: `hooks/useThemePreview.ts` paints the class on `<html>`; click commits via next-themes. Persistence is **`localStorage` key `theme`**. `userConfig.theme` / `ConfigActions.setTheme` exist and are unused by the theme UI — do not mix the two.
+
+Main text (`--input` on `--background`) is ≥ 4.5:1 on every theme (`LEGACY_MAIN_TEXT_BELOW_AA` is empty). Cyberpunk caret is `--cursor: 60 100% 50%` (yellow), not the magenta used for errors. Typing roles on `cyberpunk` (`wrong_char`), `light-orange` (`correct_char` / `wrong_char` vs `--input`), and `chrismas` (`input` / `correct_char` / `wrong_char`) were split so they stay readable; do not collapse those tokens.
 
 ### Auth (optional)
 
@@ -220,8 +251,9 @@ Footer copy matches the home chord. Results Tab is a different handler (`lib/res
 | `/login`                    | Credentials + OAuth entry. Provider errors land here (`?error=` → `formatAuthErrorCode`)      |
 | `/register`                 | Server action; schema in `lib/validation/auth.schema.ts`                                      |
 | `/api/auth/[...all]`        | Better Auth `GET`/`POST` handlers                                                             |
-| `GET\|POST /api/results`    | Session required. Server **recomputes** stats from `log` + `words` + client `durationSeconds` |
+| `GET\|POST /api/results`    | Session required (`userIdFromSession`: missing / blank / whitespace `user.id` → 401). Server **recomputes** stats from `log` + `words` + client `durationSeconds` |
 | `POST /api/results/migrate` | Session required. Max 50 guest results                                                        |
+| `POST /api/feedback`        | Public. Resend mail; no session. Fail-closed on missing env; fail-open if the rate store is down |
 
 Typing does not require a session. `proxy.ts` matcher is only `/login` and `/register`. Cookie **presence** 307s those paths to `/` (`getSessionCookie`); it does not call `getServerSession`. Other routes skip the cookie check. Login/register still confirm the session on the server. Register password rule of thumb: ≥8, upper, lower, digit. The special-character regex currently requires the literal prefix `A-Za-z0-9` — treat that as a known trap, not a real complexity rule.
 

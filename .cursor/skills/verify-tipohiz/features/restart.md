@@ -33,3 +33,4 @@ Run `.cursor/skills/verify-tipohiz/scripts/tipohiz-verify.mjs drive restart`.
 -  On `/results`, Tab does not restart when focus is on a link or button (`isRestartBlockedTarget`). Shift+Enter still returns home from results. This drive stays on the home test.
 -  The button entry is a third path. This drive does not click it. Do not treat the shortcut run as proof of the button.
 -  Restart must change the passage. Comparing the joined words with the pre-restart passage is the check. A second of identical text is a failed restart, not a pass.
+-  The footer Feedback dialog sets `feedbackStore.open`. While it is open, Tab then Enter and Shift+Enter do not restart. Close it (Escape) before this drive. The Feedback control is `aria-hidden` during a live test.
