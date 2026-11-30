@@ -11,6 +11,7 @@ API routes, not the thing to drive for a typing proof:
 
 -  `GET` and `POST` `/api/auth/[...all]` (Better Auth). Without `MONGODB_URI`, `getAuth()` throws `MONGODB_URI is not set`.
 -  `GET` and `POST` `/api/results`, `POST` `/api/results/migrate` for a signed-in save. Guests persist to `localStorage` key `tipohiz.results` (cap 50) and `sessionStorage` key `tipohiz.lastResult`.
+-  `POST` `/api/feedback` emails via Resend. Missing `RESEND_API_KEY` / `FEEDBACK_TO_EMAIL` / `FEEDBACK_FROM_EMAIL` returns 503. Launch does **not** strip those vars; a parent env with them set can send real mail. The footer Feedback control is hidden while a test is running and is not a drive id.
 
 Word lists ship in `modules/TextFiles/`. A fresh profile needs no seed. Default config is time mode, 30 seconds, English, word count 10. `userConfig` is the Zustand `localStorage` key. The theme is the next-themes key `theme`, not `userConfig.theme`.
 
@@ -26,7 +27,7 @@ TIPOHIZ_VERIFY_HOME=/tmp/tipohiz-verify/default \
   .cursor/skills/verify-tipohiz/scripts/tipohiz-verify.mjs launch
 ```
 
-`TIPOHIZ_VERIFY_PORT` defaults to `4173`. `TIPOHIZ_VERIFY_HOST` defaults to `127.0.0.1`. The script runs `pnpm dev --hostname <host> --port <port>` in this checkout. It strips `MONGODB_URI`, `BETTER_AUTH_*`, OAuth client vars, and `CI` from the child so the run stays on the guest path and does not attach to a developer's database.
+`TIPOHIZ_VERIFY_PORT` defaults to `4173`. `TIPOHIZ_VERIFY_HOST` defaults to `127.0.0.1`. The script runs `pnpm dev --hostname <host> --port <port>` in this checkout. It strips `MONGODB_URI`, `BETTER_AUTH_*`, OAuth client vars, and `CI` from the child so the run stays on the guest path and does not attach to a developer's database. It does not strip `RESEND_*` or `FEEDBACK_*`.
 
 Ready means a fresh browser shows all of these, not merely that the port accepts TCP:
 
