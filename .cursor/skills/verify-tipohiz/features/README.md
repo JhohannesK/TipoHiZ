@@ -45,4 +45,4 @@ Each feature file starts with an H1 and one paragraph. Then exactly four H2 sect
 -  [Results](./results.md) covers the chart, the stored WPM, and Retake.
 -  [Themes](./themes.md) covers hover preview, click to persist `nord`, and reload.
 
-Punctuation, numbers, key sounds, login, and register are not in this map.
+Punctuation, numbers, key sounds, login, register, and the footer Feedback form are not in this map. Feedback is hidden during a live test; opening it blocks Tab/Enter/Shift+Enter restart.
