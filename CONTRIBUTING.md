@@ -176,7 +176,13 @@ Defaults live in `modules/_constants.ts`: `TimeSec: 30`, `WordCount: 10`, times 
 
 `TextArea.tsx` reloads the word bank on `[type, language]` only. Category / wordCount / time changes must go through `resetTest` (`lib/reset.ts`). That path bumps a monotonic `resetGeneration` so a stale async load cannot overwrite a newer passage. Do not add those fields to the TextArea effect.
 
-Mobile: hidden textarea + `onKeyDown` → `HandleText` (composing / modifier / Enter / Tab ignored). If keys do nothing on a phone, the hidden input lost focus. Header collapses to a hamburger below `md` (`components/header.tsx`) so 320–414px does not scroll sideways.
+Hidden textarea (`data-typing-field="true"`) is the only typing surface. Three handlers, in order:
+
+1. `onKeyDown` — skip `isComposing` and `typingShortcutsBlocked`. Printable or Backspace (no ctrl/alt/meta, not Enter/Tab) calls `HandleText`, `preventDefault`, and sets `suppressInputRef` until `setTimeout(0)` so the same key does not also fire `beforeinput` / `input`.
+2. `onBeforeInput` — skip if blocked or suppressed. `keysFromBeforeInput` (`lib/handle-text.ts`): `deleteContentBackward` → `['Backspace']` (payload ignored); non-empty `data` → one key per character; `deleteContentForward` / empty / missing → `[]`.
+3. `onInput` — skip if blocked or suppressed. Otherwise each character of `value` goes through `HandleText`, then the field is cleared. This is the mobile VK fallback when keydown/beforeinput never fired.
+
+If keys do nothing on a phone, the hidden input lost focus (also focused from pointer on the `h-28` passage). Header collapses to a hamburger below `md` (`components/header.tsx`) so 320–414px does not scroll sideways.
 
 ### Keystroke log and results
 
@@ -196,6 +202,15 @@ Authoritative stats: `lib/stats/calculate.ts` → `calculateStats({ log, words, 
 | Account        | `POST /api/results` `{ result: submissionOf(result) }`. `postResults` treats HTTP `!ok` **and** a thrown `fetch` as failure → `saveGuestResult`. A network error does not drop the run                                                                                                    |
 | Sign-in        | `components/result-sync.tsx` sets account mode and `POST /api/results/migrate` (max 50). `clearGuestResults` only after `response.ok`. Throw / 4xx / 5xx leaves guest rows in place                                                                                                       |
 | Signed-in list | `GET /api/results` newest **500**. On 401/500/`fetch` throw, `accountResultsFromResponse(false)` → `[]`, but `visibleSavedResults` still **merges** local `tipohiz.results` + `tipohiz.lastResult` (dedupe by `id`, account primary, first-wins). Distinct from POST failure → guest copy |
+
+Persist is invoked from two places. Do not add a third without the same one-shot guards.
+
+| Mode  | Caller                                                                                          | Guard |
+| ----- | ----------------------------------------------------------------------------------------------- | ----- |
+| Time  | `hooks/useTimer.ts` when the bound is hit                                                       | `exitCallback !== null`. Home passes `wordsMode ? null : trackTestFinished`, so a words-mode countdown never persists or navigates even if it ran. Order: exit callback → persist → `router.push('/results')`. `reset()` before the bound skips persist. |
+| Words | `finishWords` on the home page via `HandleText` → `finishWordsTest`                             | `setDisabled(true)` then `shouldPersistFinishedWords({ alreadyFinished: finishedRef.current, category })`. First success sets `finishedRef`. `reset()` clears it. Time-mode `HandleText` never persists this way (`category !== 'words'`). |
+
+Empty `keystrokeLog` → `buildFinishedResult()` returns null → persist no-ops. Time mode still navigates to `/results`.
 
 Results page (`app/(Base)/results/page.tsx`) shows net + raw WPM lines, error dots, hover/focus tooltip, keyboard arrows. The per-second table stays in the DOM inside `sr-only` for a11y / e2e.
 
@@ -223,9 +238,9 @@ Footer `Feedback` (`components/footer.tsx` → `components/feedback-form.tsx`) o
 
 | Check | Result |
 | ----- | ------ |
-| Honeypot `website` non-empty string | 200 `{ ok: true }`, no mail, no rate-limit |
-| `elapsedMs` < `MIN_FILL_MS` (3000) | same fake 200 |
-| Schema fail (message trim 10–2000, optional email ≤254) | 400 `{ error: 'Invalid feedback' }` |
+| Honeypot `website` non-empty string after trim | 200 `{ ok: true }`, no mail, no rate-limit. Missing, non-string, or whitespace is not a honeypot (Zod strips the extra key) |
+| `elapsedMs` < `MIN_FILL_MS` (3000) | same fake 200. Fractional values count (`2999.9` is still under). `3000` sends |
+| Schema fail (message trim 10–2000, optional email ≤254 empty-or-valid, `elapsedMs` finite ≥0, context strings ≤300) | 400 `{ error: 'Invalid feedback' }`. Omitted email is fine; the client always sends `email.trim()` (possibly `""`) |
 | Missing mail env | 503 |
 | Rate limited | 429 `"You've sent a few already. Try again in a minute."` |
 | Mongo / rate-store throw | log `mongoErrorLabel` (no IP / body / key), **still send** |
