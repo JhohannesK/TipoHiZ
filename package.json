@@ -33,7 +33,7 @@
       "class-variance-authority": "^0.7.1",
       "clsx": "2.1.1",
       "lucide-react": "0.378.0",
-      "mongodb": "6.9.0",
+      "mongodb": "7.9.0",
       "next-themes": "0.2.1",
       "prettier": "2.8.8",
       "react": "19.3.0",
